@@ -34,17 +34,67 @@ edit(S('core/version.h'),
     ('AppName = "Telegram Desktop"_cs', 'AppName = "EasyGram"_cs'),
     ('AppFile = "Telegram"_cs', 'AppFile = "EasyGram"_cs'))
 edit(S('boxes/about_box.cpp'),
-    ('auto result = QString::fromLatin1(AppVersionStr);', 'auto result = u"0.1"_q;'))
+    ('auto result = QString::fromLatin1(AppVersionStr);', 'auto result = u"0.2"_q;'))
 edit(os.path.join(root, 'Resources', 'winrc', 'Telegram.rc'),
-    ('FILEVERSION 7,5,4,0', 'FILEVERSION 0,1,0,0'),
-    ('PRODUCTVERSION 7,5,4,0', 'PRODUCTVERSION 0,1,0,0'),
+    ('FILEVERSION 7,5,4,0', 'FILEVERSION 0,2,0,0'),
+    ('PRODUCTVERSION 7,5,4,0', 'PRODUCTVERSION 0,2,0,0'),
     ('"CompanyName", "Telegram FZ-LLC"', '"CompanyName", "SneppiRus"'),
     ('"FileDescription", "Telegram Desktop"', '"FileDescription", "EasyGram"'),
-    ('"FileVersion", "7.5.4.0"', '"FileVersion", "0.1"'),
+    ('"FileVersion", "7.5.4.0"', '"FileVersion", "0.2"'),
     ('"ProductName", "Telegram Desktop"', '"ProductName", "EasyGram"'),
-    ('"ProductVersion", "7.5.4.0"', '"ProductVersion", "0.1"'))
-edit(S('window/main_window.cpp'), ('u"Telegram"_q : user', 'u"EasyGram"_q : user'))
+    ('"ProductVersion", "7.5.4.0"', '"ProductVersion", "0.2"'))
+edit(S('window/main_window.cpp'),
+    ('#include "window/main_window.h"\n',
+     '#include "window/main_window.h"\n\n#include "ui/effects/easy.h"\n'),
+    ('u"Telegram"_q : user', 'u"EasyGram"_q : user'),
+    ('const QImage &Logo() {\n'
+     '\tstatic const auto result = QImage(u":/gui/art/logo_256.png"_q);\n'
+     '\treturn result;\n'
+     '}\n',
+     'const QImage &Logo() {\n'
+     '\tstatic const auto base = QImage(u":/gui/art/logo_256.png"_q);\n'
+     '\tstatic auto cached = QImage();\n'
+     '\tstatic auto cachedColor = -1;\n'
+     '\tconst auto color = Ui::Easy::IconColor();\n'
+     '\tif (cachedColor != color || cached.isNull()) {\n'
+     '\t\tcachedColor = color;\n'
+     '\t\tcached = Ui::Easy::RecolorLogo(base);\n'
+     '\t}\n'
+     '\treturn cached;\n'
+     '}\n'),
+    ('const QImage &LogoNoMargin() {\n'
+     '\tstatic const auto result = QImage(u":/gui/art/logo_256_no_margin.png"_q);\n'
+     '\treturn result;\n'
+     '}\n',
+     'const QImage &LogoNoMargin() {\n'
+     '\tstatic const auto base = QImage(u":/gui/art/logo_256_no_margin.png"_q);\n'
+     '\tstatic auto cached = QImage();\n'
+     '\tstatic auto cachedColor = -1;\n'
+     '\tconst auto color = Ui::Easy::IconColor();\n'
+     '\tif (cachedColor != color || cached.isNull()) {\n'
+     '\t\tcachedColor = color;\n'
+     '\t\tcached = Ui::Easy::RecolorLogo(base);\n'
+     '\t}\n'
+     '\treturn cached;\n'
+     '}\n'))
 edit(S('window/window_main_menu.cpp'), ('u"Telegram Desktop"_q', 'u"EasyGram"_q'))
+
+# --- 0. Disable stock Telegram auto-updater & hook EasyGram startup updater + live icon color ---
+edit(S('core/update_checker.cpp'),
+    ('bool UpdaterDisabled() {\n\treturn UpdaterIsDisabled;\n}\n',
+     'bool UpdaterDisabled() {\n\treturn true;\n}\n'))
+edit(S('core/application.cpp'),
+    ('#include "core/application.h"\n',
+     '#include "core/application.h"\n\n#include "ui/effects/easy.h"\n#include "window/main_window.h"\n#include <QtGui/QIcon>\n#include <QtGui/QPixmap>\n'),
+    ('\tUi::StartCachedCorners();\n',
+     '\tUi::StartCachedCorners();\n'
+     '\tUi::Easy::ScheduleStartupUpdateCheck();\n'
+     '\tUi::Easy::OnIconColorChanged(QCoreApplication::instance(), [this] {\n'
+     '\t\ttray().updateIconCounters();\n'
+     '\t\tif (const auto w = activeWindow(); w && w->widget()) {\n'
+     '\t\t\tw->widget()->setWindowIcon(QIcon(QPixmap::fromImage(Window::Logo())));\n'
+     '\t\t}\n'
+     '\t});\n'))
 
 # --- 1. 1-click Saved Messages button next to the search bar ---
 edit(S('dialogs/dialogs_widget.h'),
@@ -239,9 +289,35 @@ edit(S('settings/sections/settings_main.cpp'),
      '\t\t\t},\n'
      '\t\t\t.keywords = { u"easygram"_q, u"chat list"_q, u"android"_q, u"lines"_q },\n'
      '\t\t});\n'
+     '\t\tconst auto iconColor = std::make_shared<rpl::variable<int>>(\n'
+     '\t\t\tUi::Easy::IconColor());\n'
+     '\t\tbuilder.addButton({\n'
+     '\t\t\t.id = u"easygram/icon-color"_q,\n'
+     '\t\t\t.title = rpl::single(u"Цвет иконки (трей и окно)"_q),\n'
+     '\t\t\t.icon = { &st::menuIconPalette },\n'
+     '\t\t\t.label = iconColor->value() | rpl::map([](int idx) {\n'
+     '\t\t\t\treturn Ui::Easy::IconColorName(idx);\n'
+     '\t\t\t}),\n'
+     '\t\t\t.onClick = [=] {\n'
+     '\t\t\t\tconst auto next = (Ui::Easy::IconColor() + 1) % Ui::Easy::IconColorCount();\n'
+     '\t\t\t\tUi::Easy::SetIconColor(next);\n'
+     '\t\t\t\t*iconColor = next;\n'
+     '\t\t\t},\n'
+     '\t\t\t.keywords = { u"easygram"_q, u"icon"_q, u"tray"_q, u"color"_q },\n'
+     '\t\t});\n'
+     '\t\tbuilder.addButton({\n'
+     '\t\t\t.id = u"easygram/check-updates"_q,\n'
+     '\t\t\t.title = rpl::single(u"Проверить обновления"_q),\n'
+     '\t\t\t.icon = { &st::menuIconSettings },\n'
+     '\t\t\t.label = rpl::single(u"v"_q + Ui::Easy::CurrentVersion()),\n'
+     '\t\t\t.onClick = [=] {\n'
+     '\t\t\t\tUi::Easy::CheckForUpdates(controller->widget(), false);\n'
+     '\t\t\t},\n'
+     '\t\t\t.keywords = { u"easygram"_q, u"update"_q, u"version"_q },\n'
+     '\t\t});\n'
      '\t}\n'
      '\tbuilder.addDividerText(rpl::single(\n'
-     '\t\tu"Как на Android: выкл — 2 строки (компактно), вкл — 3 строки (больше текста из последнего сообщения)."_q));\n'))
+     '\t\tu"EasyGram: 3 строки (как на Android), смена цвета иконки в трее и окне, проверка обновлений из GitHub Releases."_q));\n'))
 
 logo.save(os.path.join(root, 'Resources', 'art'))
 print('EasyGram applied successfully!')

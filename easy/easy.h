@@ -4,9 +4,12 @@ License: GPL-3.0-or-later with OpenSSL exception, same as Telegram Desktop.
 */
 #pragma once
 
+#include <QtCore/QString>
 #include <functional>
 
+class QImage;
 class QObject;
+class QWidget;
 
 namespace Ui::Easy {
 
@@ -14,5 +17,18 @@ namespace Ui::Easy {
 [[nodiscard]] bool ThreeLineChatList();
 void SetThreeLineChatList(bool enabled);
 void OnChatListLinesChanged(QObject *context, std::function<void()> callback);
+
+// Dynamic icon color presets for tray, window, and running taskbar icon.
+[[nodiscard]] int IconColor();
+void SetIconColor(int index);
+[[nodiscard]] QString IconColorName(int index);
+[[nodiscard]] int IconColorCount();
+[[nodiscard]] QImage RecolorLogo(const QImage &base);
+void OnIconColorChanged(QObject *context, std::function<void()> callback);
+
+// GitHub Releases update checker (replaces stock Telegram updater).
+[[nodiscard]] QString CurrentVersion();
+void CheckForUpdates(QWidget *parent, bool silent);
+void ScheduleStartupUpdateCheck();
 
 } // namespace Ui::Easy
