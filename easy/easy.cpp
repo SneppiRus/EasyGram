@@ -5,6 +5,8 @@ License: GPL-3.0-or-later with OpenSSL exception, same as Telegram Desktop.
 #include "ui/effects/easy.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QHash>
+#include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QObject>
@@ -14,7 +16,10 @@ License: GPL-3.0-or-later with OpenSSL exception, same as Telegram Desktop.
 #include <QtCore/QStringLiteral>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
+#include <QtCore/QUrlQuery>
+#include <QtGui/QClipboard>
 #include <QtGui/QDesktopServices>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
@@ -29,7 +34,7 @@ License: GPL-3.0-or-later with OpenSSL exception, same as Telegram Desktop.
 namespace Ui::Easy {
 namespace {
 
-constexpr auto kVersion = "0.2";
+constexpr auto kVersion = "0.3";
 constexpr auto kReleasesApi =
 	"https://api.github.com/repos/SneppiRus/EasyGram/releases/latest";
 
@@ -45,13 +50,27 @@ struct ColorPreset {
 };
 
 constexpr ColorPreset kPresets[] = {
-	{ "Яркий (#FF7A00)",     0xFF, 0x9A, 0x33, 0xF2, 0x65, 0x00 },
-	{ "Тёплый (#FF8C1A)",    0xFF, 0xB0, 0x4D, 0xF5, 0x73, 0x00 },
-	{ "Глубокий (#FF5E00)",  0xFF, 0x80, 0x2B, 0xE0, 0x46, 0x00 },
-	{ "Янтарный (#FFA000)",  0xFF, 0xC0, 0x46, 0xE6, 0x82, 0x00 },
-	{ "Коралловый (#FF6B35)",0xFF, 0x91, 0x62, 0xE8, 0x4D, 0x1A },
+	{ "Яркий (#FF7A00)",      0xFF, 0x9A, 0x33, 0xF2, 0x65, 0x00 },
+	{ "Тёплый (#FF8C1A)",     0xFF, 0xB0, 0x4D, 0xF5, 0x73, 0x00 },
+	{ "Глубокий (#FF5E00)",   0xFF, 0x80, 0x2B, 0xE0, 0x46, 0x00 },
+	{ "Янтарный (#FFA000)",   0xFF, 0xC0, 0x46, 0xE6, 0x82, 0x00 },
+	{ "Коралловый (#FF6B35)", 0xFF, 0x91, 0x62, 0xE8, 0x4D, 0x1A },
 };
 constexpr int kPresetCount = int(sizeof(kPresets) / sizeof(kPresets[0]));
+
+struct LangPreset {
+	const char *code;
+	const char *name;
+};
+
+constexpr LangPreset kLangs[] = {
+	{ "ru", "Русский (ru)" },
+	{ "en", "English (en)" },
+	{ "uk", "Українська (uk)" },
+	{ "de", "Deutsch (de)" },
+	{ "es", "Español (es)" },
+};
+constexpr int kLangCount = int(sizeof(kLangs) / sizeof(kLangs[0]));
 
 bool &ThreeLineState() {
 	static bool loaded = false;
@@ -78,6 +97,38 @@ int &IconColorState() {
 			kPresetCount - 1);
 	}
 	return value;
+}
+
+int &TranslateLangState() {
+	static bool loaded = false;
+	static int value = 0;
+	if (!loaded) {
+		loaded = true;
+		value = std::clamp(
+			QSettings(QStringLiteral("SneppiRus"), QStringLiteral("EasyGram"))
+				.value(QStringLiteral("translateLang"), 0)
+				.toInt(),
+			0,
+			kLangCount - 1);
+	}
+	return value;
+}
+
+bool &AutoTranslateState() {
+	static bool loaded = false;
+	static bool value = false;
+	if (!loaded) {
+		loaded = true;
+		value = QSettings(QStringLiteral("SneppiRus"), QStringLiteral("EasyGram"))
+			.value(QStringLiteral("autoTranslate"), false)
+			.toBool();
+	}
+	return value;
+}
+
+QHash<QString, QString> &TranslationCache() {
+	static auto cache = QHash<QString, QString>();
+	return cache;
 }
 
 std::vector<Listener> &LinesListeners() {
@@ -130,6 +181,21 @@ bool IsNewerVersion(const QString &remoteTag, const QString &localVer) {
 		}
 	}
 	return false;
+}
+
+void ShowTranslationBox(QWidget *parent, const QString &targetCode, const QString &translated) {
+	QMessageBox box(parent);
+	box.setWindowTitle(QStringLiteral("EasyGram — Перевод (%1)").arg(targetCode.toUpper()));
+	box.setText(translated);
+	box.setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+	auto *copyBtn = box.addButton(QStringLiteral("Копировать"), QMessageBox::ActionRole);
+	box.addButton(QStringLiteral("Закрыть"), QMessageBox::AcceptRole);
+	box.exec();
+	if (box.clickedButton() == copyBtn) {
+		if (auto *cb = QGuiApplication::clipboard()) {
+			cb->setText(translated);
+		}
+	}
 }
 
 } // namespace
@@ -204,7 +270,6 @@ QImage RecolorLogo(const QImage &base) {
 			}
 			const auto r = qRed(px);
 			const auto b = qBlue(px);
-			// Baked icons are bright orange (r > b); blend toward white for plane edge.
 			if (r > b + 8) {
 				const auto whiteMix = std::clamp(double(b) / std::max(1, r), 0., 1.);
 				const auto nr = int(std::lround(tr * (1. - whiteMix) + 255. * whiteMix));
@@ -222,6 +287,110 @@ void OnIconColorChanged(QObject *context, std::function<void()> callback) {
 		return;
 	}
 	ColorListeners().push_back({ context, std::move(callback) });
+}
+
+int TranslateLangIndex() {
+	return TranslateLangState();
+}
+
+void SetTranslateLangIndex(int index) {
+	const auto clamped = std::clamp(index, 0, kLangCount - 1);
+	auto &state = TranslateLangState();
+	if (state == clamped) {
+		return;
+	}
+	state = clamped;
+	QSettings(QStringLiteral("SneppiRus"), QStringLiteral("EasyGram"))
+		.setValue(QStringLiteral("translateLang"), clamped);
+}
+
+int TranslateLangCount() {
+	return kLangCount;
+}
+
+QString TranslateLangCode(int index) {
+	const auto clamped = std::clamp(index, 0, kLangCount - 1);
+	return QString::fromLatin1(kLangs[clamped].code);
+}
+
+QString TranslateLangName(int index) {
+	const auto clamped = std::clamp(index, 0, kLangCount - 1);
+	return QString::fromUtf8(kLangs[clamped].name);
+}
+
+bool AutoTranslateEnabled() {
+	return AutoTranslateState();
+}
+
+void SetAutoTranslateEnabled(bool enabled) {
+	auto &state = AutoTranslateState();
+	if (state == enabled) {
+		return;
+	}
+	state = enabled;
+	QSettings(QStringLiteral("SneppiRus"), QStringLiteral("EasyGram"))
+		.setValue(QStringLiteral("autoTranslate"), enabled);
+}
+
+void TranslateTextDialog(QWidget *parent, const QString &text) {
+	const auto trimmed = text.trimmed();
+	if (trimmed.isEmpty()) {
+		return;
+	}
+	const auto targetCode = TranslateLangCode(TranslateLangIndex());
+	const auto cacheKey = targetCode + u':' + trimmed;
+	auto &cache = TranslationCache();
+	if (const auto it = cache.constFind(cacheKey); it != cache.constEnd()) {
+		ShowTranslationBox(parent, targetCode, it.value());
+		return;
+	}
+
+	QUrl url(QStringLiteral("https://translate.googleapis.com/translate_a/single"));
+	QUrlQuery query;
+	query.addQueryItem(QStringLiteral("client"), QStringLiteral("gtx"));
+	query.addQueryItem(QStringLiteral("sl"), QStringLiteral("auto"));
+	query.addQueryItem(QStringLiteral("tl"), targetCode);
+	query.addQueryItem(QStringLiteral("dt"), QStringLiteral("t"));
+	query.addQueryItem(QStringLiteral("q"), trimmed);
+	url.setQuery(query);
+
+	auto manager = new QNetworkAccessManager(QCoreApplication::instance());
+	QNetworkRequest req(url);
+	req.setRawHeader("User-Agent", "EasyGram-Translator");
+	auto reply = manager->get(req);
+	const auto guard = QPointer<QWidget>(parent);
+
+	QObject::connect(reply, &QNetworkReply::finished, manager, [=] {
+		reply->deleteLater();
+		manager->deleteLater();
+		if (reply->error() != QNetworkReply::NoError) {
+			QMessageBox::information(
+				guard.data(),
+				QStringLiteral("EasyGram — Перевод"),
+				QStringLiteral("Не удалось перевести: %1").arg(reply->errorString()));
+			return;
+		}
+		const auto doc = QJsonDocument::fromJson(reply->readAll());
+		if (!doc.isArray() || doc.array().isEmpty() || !doc.array().at(0).isArray()) {
+			QMessageBox::information(
+				guard.data(),
+				QStringLiteral("EasyGram — Перевод"),
+				QStringLiteral("Пустой ответ от переводчика."));
+			return;
+		}
+		QString result;
+		const auto segments = doc.array().at(0).toArray();
+		for (const auto &seg : segments) {
+			if (seg.isArray() && !seg.toArray().isEmpty()) {
+				result.append(seg.toArray().at(0).toString());
+			}
+		}
+		if (result.isEmpty()) {
+			return;
+		}
+		TranslationCache().insert(cacheKey, result);
+		ShowTranslationBox(guard.data(), targetCode, result);
+	});
 }
 
 QString CurrentVersion() {
@@ -255,20 +424,14 @@ void CheckForUpdates(QWidget *parent, bool silent) {
 		const auto obj = doc.object();
 		const auto tag = obj.value(QStringLiteral("tag_name")).toString();
 		const auto htmlUrl = obj.value(QStringLiteral("html_url")).toString();
-		const auto body = obj.value(QStringLiteral("body")).toString().left(600);
-		if (tag.isEmpty()) {
-			return;
-		}
-		if (IsNewerVersion(tag, CurrentVersion())) {
+		const auto localVer = CurrentVersion();
+		if (IsNewerVersion(tag, localVer)) {
 			QMessageBox box(guard.data());
-			box.setWindowTitle(QStringLiteral("Доступно обновление EasyGram"));
-			box.setText(QStringLiteral("Вышла новая версия: %1 (у вас %2)")
-				.arg(tag, CurrentVersion()));
-			if (!body.isEmpty()) {
-				box.setInformativeText(body);
-			}
+			box.setWindowTitle(QStringLiteral("Обновление EasyGram"));
+			box.setText(QStringLiteral("Доступна новая версия %1 (у вас v%2).")
+				.arg(tag, localVer));
 			auto *openBtn = box.addButton(
-				QStringLiteral("Скачать обновление"),
+				QStringLiteral("Открыть релиз"),
 				QMessageBox::AcceptRole);
 			box.addButton(QStringLiteral("Позже"), QMessageBox::RejectRole);
 			box.exec();
@@ -279,18 +442,13 @@ void CheckForUpdates(QWidget *parent, bool silent) {
 			QMessageBox::information(
 				guard.data(),
 				QStringLiteral("EasyGram"),
-				QStringLiteral("У вас установлена последняя версия EasyGram (%1).")
-					.arg(CurrentVersion()));
+				QStringLiteral("У вас установлена последняя версия (v%1).")
+					.arg(localVer));
 		}
 	});
 }
 
 void ScheduleStartupUpdateCheck() {
-	static bool scheduled = false;
-	if (scheduled || !QCoreApplication::instance()) {
-		return;
-	}
-	scheduled = true;
 	QTimer::singleShot(4500, QCoreApplication::instance(), [] {
 		CheckForUpdates(nullptr, true);
 	});

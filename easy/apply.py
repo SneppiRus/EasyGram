@@ -2,6 +2,7 @@
 import os, shutil, sys
 
 import logo
+import theme
 
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.join(sys.argv[1], 'Telegram')
@@ -34,15 +35,19 @@ edit(S('core/version.h'),
     ('AppName = "Telegram Desktop"_cs', 'AppName = "EasyGram"_cs'),
     ('AppFile = "Telegram"_cs', 'AppFile = "EasyGram"_cs'))
 edit(S('boxes/about_box.cpp'),
-    ('auto result = QString::fromLatin1(AppVersionStr);', 'auto result = u"0.2"_q;'))
+    ('auto result = QString::fromLatin1(AppVersionStr);', 'auto result = u"0.3"_q;'))
 edit(os.path.join(root, 'Resources', 'winrc', 'Telegram.rc'),
-    ('FILEVERSION 7,5,4,0', 'FILEVERSION 0,2,0,0'),
-    ('PRODUCTVERSION 7,5,4,0', 'PRODUCTVERSION 0,2,0,0'),
+    ('FILEVERSION 7,5,4,0', 'FILEVERSION 0,3,0,0'),
+    ('PRODUCTVERSION 7,5,4,0', 'PRODUCTVERSION 0,3,0,0'),
     ('"CompanyName", "Telegram FZ-LLC"', '"CompanyName", "SneppiRus"'),
     ('"FileDescription", "Telegram Desktop"', '"FileDescription", "EasyGram"'),
-    ('"FileVersion", "7.5.4.0"', '"FileVersion", "0.2"'),
+    ('"FileVersion", "7.5.4.0"', '"FileVersion", "0.3"'),
     ('"ProductName", "Telegram Desktop"', '"ProductName", "EasyGram"'),
-    ('"ProductVersion", "7.5.4.0"', '"ProductVersion", "0.2"'))
+    ('"ProductVersion", "7.5.4.0"', '"ProductVersion", "0.3"'))
+# Default to night mode so EasyGram's Graphite + Orange theme is active on fresh start.
+edit(S('window/themes/window_theme.h'),
+    ('\tbool _nightMode = false;\n',
+     '\tbool _nightMode = true;\n'))
 edit(S('window/main_window.cpp'),
     ('#include "window/main_window.h"\n',
      '#include "window/main_window.h"\n\n#include "ui/effects/easy.h"\n'),
@@ -200,7 +205,7 @@ edit(S('window/window_filters_menu.cpp'),
      '\t\t_container->move(0, 0);\n'
      '\t}, _outer.lifetime());\n'))
 
-# --- 3. Android-style 2/3-line chat list view ---
+# --- 3. Android-style 2/3-line chat list view (balanced height, 2-line elision, centered badge) ---
 edit(S('dialogs/dialogs_row.cpp'),
     ('#include "dialogs/dialogs_row.h"\n',
      '#include "dialogs/dialogs_row.h"\n\n#include "ui/effects/easy.h"\n'),
@@ -211,7 +216,7 @@ edit(S('dialogs/dialogs_row.cpp'),
      '\t\t\tst::defaultDialogRow.height,\n'
      '\t\t\tnarrowRatio);\n',
      '\tconst auto easyExtra = Ui::Easy::ThreeLineChatList()\n'
-     '\t\t? st::dialogsTextFont->height\n'
+     '\t\t? (st::dialogsTextFont->height - 2)\n'
      '\t\t: 0;\n'
      '\t_height = ((&st == &st::defaultDialogRow) || !_id.history())\n'
      '\t\t? (st::defaultDialogRow.height + easyExtra)\n'
@@ -222,28 +227,67 @@ edit(S('dialogs/dialogs_row.cpp'),
 edit(S('dialogs/ui/dialogs_layout.cpp'),
     ('#include "dialogs/ui/dialogs_layout.h"\n',
      '#include "dialogs/ui/dialogs_layout.h"\n\n#include "ui/effects/easy.h"\n'),
-    ('\t\tauto rect = QRect(\n'
+    ('\t\tconst auto availableWidth = PaintWideCounter(\n'
+     '\t\t\tp,\n'
+     '\t\t\tcontext,\n'
+     '\t\t\tbadgesState,\n'
+     '\t\t\ttexttop,\n'
+     '\t\t\tnamewidth,\n'
+     '\t\t\tdisplayPinnedIcon);\n'
+     '\t\tconst auto &color = context.active\n'
+     '\t\t\t? st::dialogsTextFgServiceActive\n'
+     '\t\t\t: context.selected\n'
+     '\t\t\t? st::dialogsTextFgServiceOver\n'
+     '\t\t\t: st::dialogsTextFgService;\n'
+     '\t\tauto rect = QRect(\n'
      '\t\t\tnameleft,\n'
      '\t\t\ttexttop,\n'
      '\t\t\tavailableWidth,\n'
      '\t\t\tst::dialogsTextFont->height);\n',
+     '\t\tconst auto badgeTop = texttop\n'
+     '\t\t\t+ (Ui::Easy::ThreeLineChatList()\n'
+     '\t\t\t\t? (st::dialogsTextFont->height / 2)\n'
+     '\t\t\t\t: 0);\n'
+     '\t\tconst auto availableWidth = PaintWideCounter(\n'
+     '\t\t\tp,\n'
+     '\t\t\tcontext,\n'
+     '\t\t\tbadgesState,\n'
+     '\t\t\tbadgeTop,\n'
+     '\t\t\tnamewidth,\n'
+     '\t\t\tdisplayPinnedIcon);\n'
+     '\t\tconst auto &color = context.active\n'
+     '\t\t\t? st::dialogsTextFgServiceActive\n'
+     '\t\t\t: context.selected\n'
+     '\t\t\t? st::dialogsTextFgServiceOver\n'
+     '\t\t\t: st::dialogsTextFgService;\n'
      '\t\tauto rect = QRect(\n'
      '\t\t\tnameleft,\n'
      '\t\t\ttexttop,\n'
      '\t\t\tavailableWidth,\n'
      '\t\t\tst::dialogsTextFont->height\n'
      '\t\t\t\t* (Ui::Easy::ThreeLineChatList() ? 2 : 1));\n'),
-    ('\t\tconst auto itemRect = QRect(\n'
-     '\t\t\tnameleft,\n'
-     '\t\t\ttexttop,\n'
-     '\t\t\tavailableWidth,\n'
-     '\t\t\tst::dialogsTextFont->height);\n',
-     '\t\tconst auto itemRect = QRect(\n'
-     '\t\t\tnameleft,\n'
-     '\t\t\ttexttop,\n'
-     '\t\t\tavailableWidth,\n'
-     '\t\t\tst::dialogsTextFont->height\n'
-     '\t\t\t\t* (Ui::Easy::ThreeLineChatList() ? 2 : 1));\n'))
+    ('\t\t\t.pausedEmoji = context.paused || On(PowerSaving::kEmojiChat),\n'
+     '\t\t\t.pausedSpoiler = context.paused || On(PowerSaving::kChatSpoiler),\n'
+     '\t\t\t.elisionLines = 1,\n'
+     '\t\t});\n'
+     '\t} else if (draft\n',
+     '\t\t\t.pausedEmoji = context.paused || On(PowerSaving::kEmojiChat),\n'
+     '\t\t\t.pausedSpoiler = context.paused || On(PowerSaving::kChatSpoiler),\n'
+     '\t\t\t.elisionLines = Ui::Easy::ThreeLineChatList() ? 2 : 1,\n'
+     '\t\t});\n'
+     '\t} else if (draft\n'),
+    ('\t\t\t\t.pausedEmoji = context.paused || On(PowerSaving::kEmojiChat),\n'
+     '\t\t\t\t.pausedSpoiler = context.paused || On(PowerSaving::kChatSpoiler),\n'
+     '\t\t\t\t.elisionLines = 1,\n'
+     '\t\t\t});\n'
+     '\t\t}\n'
+     '\t} else if (!item) {\n',
+     '\t\t\t\t.pausedEmoji = context.paused || On(PowerSaving::kEmojiChat),\n'
+     '\t\t\t\t.pausedSpoiler = context.paused || On(PowerSaving::kChatSpoiler),\n'
+     '\t\t\t\t.elisionLines = Ui::Easy::ThreeLineChatList() ? 2 : 1,\n'
+     '\t\t\t});\n'
+     '\t\t}\n'
+     '\t} else if (!item) {\n'))
 edit(S('dialogs/dialogs_inner_widget.cpp'),
     ('#include "dialogs/dialogs_inner_widget.h"\n',
      '#include "dialogs/dialogs_inner_widget.h"\n\n#include "ui/effects/easy.h"\n'),
@@ -255,7 +299,30 @@ edit(S('dialogs/dialogs_inner_widget.cpp'),
      '\t});\n\n'
      '\t_controller->activeChatChanges(\n'))
 
-# --- 4. Compact EasyGram panel inside Telegram Settings ---
+# --- 4. Always-available EasyGram custom translator in message context menu ---
+edit(S('history/view/history_view_context_menu.cpp'),
+    ('#include "boxes/translate_box.h"\n',
+     '#include "boxes/translate_box.h"\n#include "ui/effects/easy.h"\n#include "window/main_window.h"\n'),
+    ('\t\t\t\t}, &st::menuIconTranslate);\n'
+     '\t\t\t}\n'
+     '\t\t}\n'
+     '\t\tTgw::AddLogAction(result, view, list->controller()->uiShow());\n',
+     '\t\t\t\t}, &st::menuIconTranslate);\n'
+     '\t\t\t}\n'
+     '\t\t\tif (!translate.text.isEmpty()) {\n'
+     '\t\t\t\tresult->addAction(\n'
+     '\t\t\t\t\tu"Перевести (EasyGram)"_q,\n'
+     '\t\t\t\t\t[=] {\n'
+     '\t\t\t\t\t\tUi::Easy::TranslateTextDialog(\n'
+     '\t\t\t\t\t\t\tlist->controller()->widget(),\n'
+     '\t\t\t\t\t\t\ttranslate.text);\n'
+     '\t\t\t\t\t},\n'
+     '\t\t\t\t\t&st::menuIconTranslate);\n'
+     '\t\t\t}\n'
+     '\t\t}\n'
+     '\t\tTgw::AddLogAction(result, view, list->controller()->uiShow());\n'))
+
+# --- 5. Compact EasyGram panel inside Telegram Settings ---
 edit(S('settings/sections/settings_main.cpp'),
     ('#include "settings/sections/settings_main.h"\n',
      '#include "settings/sections/settings_main.h"\n\n#include "ui/effects/easy.h"\n'),
@@ -305,6 +372,36 @@ edit(S('settings/sections/settings_main.cpp'),
      '\t\t\t},\n'
      '\t\t\t.keywords = { u"easygram"_q, u"icon"_q, u"tray"_q, u"color"_q },\n'
      '\t\t});\n'
+     '\t\tconst auto trLang = std::make_shared<rpl::variable<int>>(\n'
+     '\t\t\tUi::Easy::TranslateLangIndex());\n'
+     '\t\tbuilder.addButton({\n'
+     '\t\t\t.id = u"easygram/translate-lang"_q,\n'
+     '\t\t\t.title = rpl::single(u"Язык перевода (EasyGram)"_q),\n'
+     '\t\t\t.icon = { &st::menuIconTranslate },\n'
+     '\t\t\t.label = trLang->value() | rpl::map([](int idx) {\n'
+     '\t\t\t\treturn Ui::Easy::TranslateLangName(idx);\n'
+     '\t\t\t}),\n'
+     '\t\t\t.onClick = [=] {\n'
+     '\t\t\t\tconst auto next = (Ui::Easy::TranslateLangIndex() + 1) % Ui::Easy::TranslateLangCount();\n'
+     '\t\t\t\tUi::Easy::SetTranslateLangIndex(next);\n'
+     '\t\t\t\t*trLang = next;\n'
+     '\t\t\t},\n'
+     '\t\t\t.keywords = { u"easygram"_q, u"translate"_q, u"language"_q },\n'
+     '\t\t});\n'
+     '\t\tconst auto autoTr = std::make_shared<rpl::variable<bool>>(\n'
+     '\t\t\tUi::Easy::AutoTranslateEnabled());\n'
+     '\t\tbuilder.addButton({\n'
+     '\t\t\t.id = u"easygram/auto-translate"_q,\n'
+     '\t\t\t.title = rpl::single(u"Автоперевод (бета)"_q),\n'
+     '\t\t\t.icon = { &st::menuIconTranslate },\n'
+     '\t\t\t.toggled = autoTr->value(),\n'
+     '\t\t\t.onClick = [=] {\n'
+     '\t\t\t\tconst auto next = !Ui::Easy::AutoTranslateEnabled();\n'
+     '\t\t\t\tUi::Easy::SetAutoTranslateEnabled(next);\n'
+     '\t\t\t\t*autoTr = next;\n'
+     '\t\t\t},\n'
+     '\t\t\t.keywords = { u"easygram"_q, u"translate"_q, u"auto"_q },\n'
+     '\t\t});\n'
      '\t\tbuilder.addButton({\n'
      '\t\t\t.id = u"easygram/check-updates"_q,\n'
      '\t\t\t.title = rpl::single(u"Проверить обновления"_q),\n'
@@ -317,7 +414,8 @@ edit(S('settings/sections/settings_main.cpp'),
      '\t\t});\n'
      '\t}\n'
      '\tbuilder.addDividerText(rpl::single(\n'
-     '\t\tu"EasyGram: 3 строки (как на Android), смена цвета иконки в трее и окне, проверка обновлений из GitHub Releases."_q));\n'))
+     '\t\tu"EasyGram v0.3: графитово-оранжевая тема по умолчанию, ровные 3 строки в списке чатов, свой переводчик без Premium и проверка обновлений."_q));\n'))
 
 logo.save(os.path.join(root, 'Resources', 'art'))
+theme.apply(os.path.join(root, 'Resources', 'night.tdesktop-theme'))
 print('EasyGram applied successfully!')
