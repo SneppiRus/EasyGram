@@ -1,6 +1,8 @@
 """Turns a clean Telegram Desktop checkout into EasyGram. Run: python apply.py <tdesktop folder>"""
 import os, shutil, sys
 
+import logo
+
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.join(sys.argv[1], 'Telegram')
 src = os.path.join(root, 'SourceFiles')
@@ -241,4 +243,5 @@ edit(S('settings/sections/settings_main.cpp'),
      '\tbuilder.addDividerText(rpl::single(\n'
      '\t\tu"Как на Android: выкл — 2 строки (компактно), вкл — 3 строки (больше текста из последнего сообщения)."_q));\n'))
 
+logo.save(os.path.join(root, 'Resources', 'art'))
 print('EasyGram applied successfully!')
