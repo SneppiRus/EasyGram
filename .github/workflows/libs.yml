@@ -1,0 +1,21 @@
+name: Libraries
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/libs.yml']
+concurrency: libs
+permissions: { contents: read }
+jobs:
+  part1:
+    uses: ./.github/workflows/chunk.yml
+    with: { n: '1' }
+  part2:
+    needs: part1
+    if: ${{ !cancelled() && needs.part1.outputs.done != 'true' }}
+    uses: ./.github/workflows/chunk.yml
+    with: { n: '2' }
+  part3:
+    needs: [part1, part2]
+    if: ${{ !cancelled() && needs.part1.outputs.done != 'true' && needs.part2.outputs.done != 'true' }}
+    uses: ./.github/workflows/chunk.yml
+    with: { n: '3', last: true }

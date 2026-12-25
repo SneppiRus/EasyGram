@@ -1,0 +1,97 @@
+name: EasyGram for Windows
+on:
+  workflow_dispatch:
+  workflow_run: { workflows: [Libraries], types: [completed] }
+permissions: { contents: read }
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 355
+    env: { TD_COMMIT: ee5819bf3913f9e61cb4135c07bb37f58798711e, API_ID: "${{ secrets.TG_API_ID }}", API_HASH: "${{ secrets.TG_API_HASH }}" }
+    defaults: { run: { shell: cmd } }
+    steps:
+      - name: Check keys
+        shell: bash
+        run: |
+          if [ -z "$API_ID$API_HASH" ]; then echo "test keys"; exit 0; fi
+          ALL=" $(printf '%s %s' "$API_ID" "$API_HASH" | tr -c '0-9A-Za-z' ' ' | tr 'A-F' 'a-f') "
+          H=$(grep -oE ' [0-9a-f]{32} ' <<< "$ALL" | head -1 | tr -d ' ' || true)
+          I=$(grep -oE ' [0-9]{5,12} ' <<< "$ALL" | head -1 | tr -d ' ' || true)
+          [ -n "$I" ] || { echo "::error::api_id not found in the secrets"; exit 1; }
+          [ -n "$H" ] || { echo "::error::api_hash not found in the secrets"; exit 1; }
+          echo "::add-mask::$I"
+          echo "::add-mask::$H"
+          echo "API_ID=$I" >> $GITHUB_ENV
+          echo "API_HASH=$H" >> $GITHUB_ENV
+          echo "keys ok"
+      - shell: pwsh
+        run: |
+          Remove-Item "C:\Android\android-sdk","C:\Program Files\dotnet","C:\Miniconda","C:\msys64","C:\ghcup","C:\cabal","C:\Program Files\LLVM","C:\vcpkg","C:\selenium","C:\Program Files\R","C:\rtools*" -Recurse -Force -ErrorAction SilentlyContinue
+          exit 0
+      - run: |
+          mkdir D:\TBuild\Libraries
+          mklink /d %userprofile%\TBuild D:\TBuild
+          mklink /d %GITHUB_WORKSPACE%\TBuild D:\TBuild
+          echo TBUILD=%GITHUB_WORKSPACE%\TBuild>>%GITHUB_ENV%
+          echo LibrariesPath=%GITHUB_WORKSPACE%\TBuild\Libraries\win64>>%GITHUB_ENV%
+      - uses: actions/checkout@v7
+        with: { path: own }
+      - name: Memory
+        shell: pwsh
+        run: own/ci/pagefile.ps1
+      - uses: actions/checkout@v7
+        with:
+          repository: telegramdesktop/tdesktop
+          ref: ${{ env.TD_COMMIT }}
+          submodules: recursive
+          path: ${{ env.TBUILD }}\tdesktop
+      - shell: bash
+        run: |
+          echo "SDK=$(grep "SDK version" $TBUILD/tdesktop/docs/building-win.md | sed -r 's/.*\*\*(.*)\*\* SDK version.*/\1/')" >> $GITHUB_ENV
+          echo "KEY=$(sha256sum < $TBUILD/tdesktop/Telegram/build/prepare/prepare.py | cut -c1-16)" >> $GITHUB_ENV
+          python own/easy/apply.py $TBUILD/tdesktop
+      - uses: Eden-CI/msvc-dev-cmd@master
+        with: { arch: x64, sdk: "${{ env.SDK }}", toolset: '14.44' }
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: tp-${{ env.KEY }}-x
+          restore-keys: tp-${{ env.KEY }}-
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.LibrariesPath }}
+          key: libs-${{ env.KEY }}-x
+          restore-keys: libs-${{ env.KEY }}-
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.TBUILD }}\tdesktop\out
+          key: out-${{ env.KEY }}-x
+          restore-keys: out-${{ env.KEY }}-
+      - run: python own\ci\stamp.py %TBUILD%\tdesktop
+      - name: Build
+        id: build
+        timeout-minutes: 310
+        run: |
+          set API=-D TDESKTOP_API_TEST=ON
+          if not "%API_ID%"=="" set API=-D TDESKTOP_API_ID=%API_ID% -D TDESKTOP_API_HASH=%API_HASH%
+          cd %TBUILD%\tdesktop\Telegram
+          call configure.bat x64 %API% -D CMAKE_CONFIGURATION_TYPES=Release -D CMAKE_COMPILE_WARNING_AS_ERROR=OFF -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= || exit /b 1
+          cmake --build ..\out --config Release --target Telegram --parallel && exit /b 0
+          echo SECOND TRY, FEWER FILES AT ONCE
+          cmake --build ..\out --config Release --target Telegram -- /p:CL_MPCount=2
+      - uses: actions/cache/save@v6
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        with:
+          path: ${{ env.TBUILD }}\tdesktop\out
+          key: out-${{ env.KEY }}-${{ github.run_id }}
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir EasyGram && cp $TBUILD/tdesktop/out/Release/Telegram.exe EasyGram/EasyGram.exe
+          cp -r own/easy EasyGram/source
+          find $TBUILD/tdesktop/out/Release -name '*.dll' -exec cp --parents {} EasyGram/ \; || true
+      - uses: actions/upload-artifact@v7
+        with: { name: EasyGram-Windows, path: EasyGram, retention-days: 14 }
